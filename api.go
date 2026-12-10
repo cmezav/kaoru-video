@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -135,10 +137,16 @@ func (a *API) captureRoutes(m *http.ServeMux, p string) {
 			fail(w, e)
 			return
 		}
+		reader := bufio.NewReader(r.Body)
+		signature, err := reader.Peek(8)
+		if err != nil || !bytes.Equal(signature, []byte{137, 80, 78, 71, 13, 10, 26, 10}) {
+			fail(w, errors.New("Se esperaba una captura PNG"))
+			return
+		}
 		name := safeName(r.URL.Query().Get("name"))
 		path := filepath.Join(out, name+".png")
 		for i := 1; ; i++ {
-			e := copyNew(path, r.Body, 256<<20)
+			e := copyNew(path, reader, 256<<20)
 			if os.IsExist(e) {
 				path = filepath.Join(out, fmt.Sprintf("%s-%d.png", name, i))
 				continue
