@@ -23,6 +23,7 @@ func respond(w http.ResponseWriter, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 func fail(w http.ResponseWriter, e error) {
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
 	respond(w, map[string]string{"error": e.Error()})
 }
