@@ -1,0 +1,26 @@
+{
+  "name": "kaoru-video",
+  "version": "1.1.0",
+  "description": "Kaoru Video Studio - reproductor local con bookmarks y capturas",
+  "author": "Kaoru Video",
+  "private": true,
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "package:win": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "latest",
+    "electron-builder": "latest"
+  },
+  "build": {
+    "appId": "com.cmezav.kaoruvideo",
+    "productName": "Kaoru Video",
+    "executableName": "KaoruVideo",
+    "directories": { "output": "dist", "buildResources": "assets" },
+    "files": ["desktop/**/*", "assets/kaoru.ico", "package.json"],
+    "extraResources": [{"from":"build-bin/KaoruBackend.exe","to":"KaoruBackend.exe"}],
+    "win": {"icon":"assets/kaoru.ico","target":"nsis","artifactName":"KaoruVideo-Setup-${version}-${arch}.${ext}"},
+    "nsis": {"oneClick":false,"perMachine":false,"allowToChangeInstallationDirectory":false,"createDesktopShortcut":true,"createStartMenuShortcut":true,"shortcutName":"Kaoru Video","deleteAppDataOnUninstall":false}
+  }
+}

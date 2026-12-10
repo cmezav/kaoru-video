@@ -1,3 +1,5 @@
 /dist/
 *.exe
 *.test
+/node_modules/
+/build-bin/

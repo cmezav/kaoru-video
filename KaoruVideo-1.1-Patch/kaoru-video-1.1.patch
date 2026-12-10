@@ -1,0 +1,420 @@
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+index afefb7a..7adc6a2 100644
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -11,17 +11,17 @@ jobs:
+       - uses: actions/setup-go@v5
+         with:
+           go-version: '1.23.x'
++      - uses: actions/setup-node@v4
++        with:
++          node-version: '22'
+       - name: Test backend
+         run: go test ./...
+-      - name: Build executable
++      - name: Test timeline
++        run: node --test tests/timeline.test.cjs
++      - name: Package standalone desktop application
+         shell: pwsh
+-        run: |
+-          New-Item -ItemType Directory -Force dist | Out-Null
+-          $env:GOOS = 'windows'
+-          $env:GOARCH = 'amd64'
+-          $env:CGO_ENABLED = '0'
+-          go build -trimpath -ldflags '-H=windowsgui -s -w' -o dist/KaoruVideo.exe .
++        run: ./scripts/build.ps1
+       - uses: actions/upload-artifact@v4
+         with:
+           name: KaoruVideo-Windows-x64
+-          path: dist/KaoruVideo.exe
++          path: dist/KaoruVideo-Setup-*-x64.exe
+diff --git a/.gitignore b/.gitignore
+index 514147f..4f96ec4 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -1,3 +1,5 @@
+ /dist/
+ *.exe
+ *.test
++/node_modules/
++/build-bin/
+diff --git a/README.md b/README.md
+index 101b016..512305c 100644
+--- a/README.md
++++ b/README.md
+@@ -4,10 +4,10 @@ Reproductor local de MP4 para Windows x64. Interfaz en español, estética viole
+ 
+ ## Uso
+ 
+-1. Abre `KaoruVideo.exe` (Windows 10/11 x64). No requiere instalar Go, Node, FFmpeg ni Python. Utiliza Microsoft Edge instalado en Windows en modo aplicación; si no encuentra Edge, abre el navegador predeterminado. No necesita Internet para operar.
++1. Instala `KaoruVideo-Setup-1.1.0-x64.exe` y abre Kaoru Video desde Inicio. La ventana y el icono son propios (Electron con Chromium integrado, sin abrir Microsoft Edge). No requiere Go, Node, FFmpeg ni Python en el equipo que reproduce. No necesita Internet para operar.
+ 2. Importa o arrastra un MP4. Kaoru guarda una copia local para tenerla disponible al volver a abrir la app.
+ 3. Introduce horas, minutos, segundos y milisegundos opcionales. Por ejemplo: 0 h, 0 min, 12 s, 345 ms = `00:00:12.345`. Pulsa **Ir al tiempo**. La caja de segundos acepta también segundos acumulados (90 s = 1 min 30 s).
+-4. Usa el selector de velocidad de 0.01× a 2×. Las velocidades por debajo de 0.25× son reproducción simulada mediante pequeños saltos, sin audio. Los botones de paso estiman el intervalo según los FPS indicados.
++4. Pasa el puntero o arrastra el control de tiempo para ver una miniatura con el timestamp encima. Al soltar, el reproductor salta al instante seleccionado y queda en pausa. Usa el selector de velocidad de 0.01× a 2×. Las velocidades por debajo de 0.25× son reproducción simulada mediante pequeños saltos, sin audio. Los botones de paso estiman el intervalo según los FPS indicados.
+ 5. Pulsa **Fotograma completo** para guardar una captura PNG a la resolución decodificada original. Para recortar, pulsa **Seleccionar región**, arrastra, mueve la selección o ajusta sus esquinas y pulsa **Guardar recorte**. El recorte usa las coordenadas de los píxeles del video, no las de la pantalla.
+ 6. Crea un bookmark en el instante actual. Puedes personalizar el color de tarjeta y texto, tamaño, fuente instalada, título y nota. El módulo **Bookmarks** permite buscar, filtrar, editar, eliminar, regresar al tiempo, guardar su PNG o exportar un ZIP con PNG y metadatos JSON. El ZIP no incluye los videos.
+ 7. En **Configuración** elige la carpeta de salida. Por defecto se usa `Downloads` dentro de tu perfil de usuario; puedes cambiarla si Windows redirige Descargas a otra carpeta.
+@@ -16,27 +16,28 @@ Reproductor local de MP4 para Windows x64. Interfaz en español, estética viole
+ 
+ - Los MP4 y miniaturas se copian a `%APPDATA%\KaoruVideo` (o al directorio de configuración que Windows informe). Renombrar/eliminar dentro de la biblioteca no modifica el archivo original. Eliminar un video elimina sus bookmarks asociados. Conserva respaldos si necesitas los datos.
+ - Las capturas se guardan como PNG sin pérdida de compresión ni reescalado; la calidad se limita a la imagen decodificada, a la resolución y códec originales. No se inventan fotogramas entre los tiempos disponibles. El timestamp solicitado tiene precisión de milisegundos, pero el fotograma visible depende del FPS, los timestamps y el motor del navegador. Los pasos de FPS son aproximados, especialmente para videos de tasa variable. El indicador de fotograma muestra el timestamp informado por el motor cuando está disponible.
+-- El códec MP4 debe ser compatible con Edge (H.264/AAC recomendado). No es un transcodificador ni admite archivos protegidos por DRM. La captura de fotograma completo no incluye bordes ni controles del reproductor.
+-- La aplicación inicia un servidor de uso local en `127.0.0.1` con un puerto dinámico y token de sesión aleatorio. No sube archivos a un servicio remoto. Edge utiliza un perfil separado. El proceso se cierra con **Salir de Kaoru** o después de un periodo sin actividad del cliente. Solo se permite una instancia Windows.
++- El códec MP4 debe ser compatible con Chromium/Electron (H.264/AAC recomendado). No es un transcodificador ni admite archivos protegidos por DRM. La captura de fotograma completo no incluye bordes ni controles del reproductor.
++- La aplicación inicia un servidor de uso local en `127.0.0.1` con un puerto dinámico y token de sesión aleatorio. No sube archivos a un servicio remoto. Electron inicia y cierra el servicio local con la ventana; no abre un navegador externo. Solo se permite una instancia Windows. Los datos existentes de `%APPDATA%\KaoruVideo` se conservan. Elimina el anclaje antiguo de Edge y ancla Kaoru Video desde Inicio.
+ - El binario no está firmado digitalmente. Windows puede mostrar SmartScreen; revisa el código y compila desde el repositorio si prefieres verificarlo por ti mismo.
+ 
+ ## Compilar el ejecutable
+ 
+-Instala Go 1.23 o superior desde https://go.dev/dl/. En PowerShell, en la raíz:
++Instala Go 1.23 o superior desde https://go.dev/dl/ y Node.js LTS desde https://nodejs.org/. La primera compilación descarga Electron, electron-builder y herramientas de empaquetado. En PowerShell, en la raíz:
+ 
+ ```powershell
+ powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1
+ ```
+ 
+-Resultado: `dist\KaoruVideo.exe`. No hace falta regenerar el icono: `icon_windows_amd64.syso` ya está versionado. Para regenerarlo si cambias el ICO: `python scripts/make_resource.py`.
++Resultado: `dist\KaoruVideo-Setup-1.1.0-x64.exe`. Ejecuta el instalador. Versiona `package-lock.json` después de la primera instalación de dependencias para reproducir la compilación. No hace falta regenerar el icono: `icon_windows_amd64.syso` ya está versionado. Para regenerarlo si cambias el ICO: `python scripts/make_resource.py`.
+ 
+ ## Pruebas
+ 
+ ```powershell
+ go test -v ./...
++node --test tests/timeline.test.cjs
+ ```
+ 
+-El test verifica rutas, importación, streaming por rangos de bytes, renombrado, persistencia, PNG (incluido no sobrescribir), bookmarks con miniatura y estilo, exportación y borrado. Se compiló el binario PE x64 y se verificaron sus recursos de icono. Los scripts JavaScript pasaron comprobación de sintaxis con Node. La prueba interactiva `tests/smoke.py` quedó pendiente: Chromium en el entorno de compilación bloqueó el acceso al sitio local por una política administrativa. No se ejecutó el EXE en Windows. El workflow de GitHub Actions compila el EXE y ejecuta las pruebas en Windows.
++El test verifica rutas, importación, streaming por rangos de bytes, renombrado, persistencia, PNG (incluido no sobrescribir), bookmarks con miniatura y estilo, exportación y borrado. Se compiló el binario PE x64 y se verificaron sus recursos de icono. Los scripts JavaScript pasaron comprobación de sintaxis con Node. La prueba interactiva `tests/smoke.py` quedó pendiente: Chromium en el entorno de compilación bloqueó el acceso al sitio local por una política administrativa. No se ejecutó el EXE en Windows. El workflow de GitHub Actions genera el instalador y ejecuta las pruebas en Windows. Para la versión 1.1 se verificaron el backend y la lógica geométrica de la miniatura; la interacción completa en Electron y el anclaje requieren una prueba real en Windows.
+ 
+ ## Publicar en GitHub
+ 
+diff --git a/desktop/main.cjs b/desktop/main.cjs
+new file mode 100644
+index 0000000..1fbe4ac
+--- /dev/null
++++ b/desktop/main.cjs
+@@ -0,0 +1,35 @@
++'use strict';
++const {app,BrowserWindow,dialog,Menu}=require('electron');
++const {spawn}=require('node:child_process');
++const path=require('node:path');
++const readline=require('node:readline');
++const APP_ID='com.cmezav.kaoruvideo';
++app.setAppUserModelId(APP_ID);
++app.setName('Kaoru Video');
++let win=null,backend=null,quitting=false,baseURL=null;
++function stopBackend(){if(!backend)return;const p=backend;backend=null;p.stdin?.end();if(p.exitCode===null)p.kill();}
++function startBackend(){return new Promise((resolve,reject)=>{
++ const exe=app.isPackaged?path.join(process.resourcesPath,'KaoruBackend.exe'):path.join(__dirname,'..','build-bin','KaoruBackend.exe');
++ const child=spawn(exe,[],{windowsHide:true,stdio:['pipe','pipe','pipe'],env:{...process.env,KAORU_DESKTOP:'1',KAORU_NO_BROWSER:'1'}});backend=child;
++ let settled=false,errors='';const lines=readline.createInterface({input:child.stdout});
++ const timeout=setTimeout(()=>fail(new Error('El servicio local no respondió.')),15000);
++ function fail(e){if(settled)return;settled=true;clearTimeout(timeout);reject(e);}
++ child.stderr.on('data',b=>{errors=(errors+b.toString()).slice(-4000)});child.stdin.on('error',()=>{});
++ child.on('error',fail);child.on('exit',(code)=>{if(!settled){fail(new Error(errors.trim()||`El servicio local terminó (${code}). Cierra la versión anterior de Kaoru Video si sigue abierta.`));return;}if(!quitting&&backend===child){backend=null;if(code!==0)dialog.showErrorBox('Kaoru Video',errors.trim()||'El servicio local se cerró inesperadamente.');app.quit();}});
++ lines.on('line',line=>{if(settled)return;const value=line.trim();if(/^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{32}\/$/.test(value)){settled=true;clearTimeout(timeout);resolve(value);}});
++ });}
++async function open(){baseURL=await startBackend();Menu.setApplicationMenu(null);win=new BrowserWindow({width:1380,height:900,minWidth:760,minHeight:520,show:false,backgroundColor:'#110f18',title:'Kaoru Video',icon:path.join(__dirname,'..','assets','kaoru.ico'),autoHideMenuBar:true,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,backgroundThrottling:false}});
++ const allowed=url=>url.startsWith(baseURL);
++ win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
++ win.webContents.on('will-navigate',(event,url)=>{if(!allowed(url))event.preventDefault()});
++ win.webContents.on('will-redirect',(event,url)=>{if(!allowed(url))event.preventDefault()});
++ win.webContents.session.setPermissionRequestHandler((_wc,_permission,callback)=>callback(false));
++ win.webContents.on('page-title-updated',e=>e.preventDefault());
++ win.once('ready-to-show',()=>win?.show());win.on('closed',()=>{win=null});
++ await win.loadURL(baseURL);
++}
++if(!app.requestSingleInstanceLock()){app.quit();}else{
++ app.on('second-instance',()=>{if(win){if(win.isMinimized())win.restore();win.show();win.focus()}});
++ app.on('before-quit',()=>{quitting=true;stopBackend()});app.on('window-all-closed',()=>app.quit());
++ app.whenReady().then(open).catch(e=>{dialog.showErrorBox('No se pudo iniciar Kaoru Video',e.message);app.quit()});
++}
+diff --git a/main.go b/main.go
+index ba3380d..90f62be 100644
+--- a/main.go
++++ b/main.go
+@@ -3,6 +3,7 @@ package main
+ import (
+ 	"embed"
+ 	"fmt"
++	"io"
+ 	"io/fs"
+ 	"log"
+ 	"net"
+@@ -67,19 +68,9 @@ func main() {
+ 	})}
+ 	url := "http://" + host + "/" + token + "/"
+ 	fmt.Println(url)
+-	if os.Getenv("KAORU_NO_BROWSER") == "" {
+-		go func() {
+-			if e := launch(url, root); e != nil {
+-				report(e)
+-			}
+-		}()
+-		go func() {
+-			for range time.Tick(30 * time.Second) {
+-				if time.Now().Unix()-last.Load() > 180 {
+-					os.Exit(0)
+-				}
+-			}
+-		}()
++	if os.Getenv("KAORU_DESKTOP") == "1" {
++		// The parent holds stdin open; EOF also cleans up after a parent crash.
++		go func() { _, _ = io.Copy(io.Discard, os.Stdin); _ = server.Close() }()
+ 	}
+ 	if e = server.Serve(ln); e != nil {
+ 		log.Print(e)
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000..bfcddcc
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,26 @@
++{
++  "name": "kaoru-video",
++  "version": "1.1.0",
++  "description": "Kaoru Video Studio - reproductor local con bookmarks y capturas",
++  "author": "Kaoru Video",
++  "private": true,
++  "main": "desktop/main.cjs",
++  "scripts": {
++    "start": "electron .",
++    "package:win": "electron-builder --win nsis --x64 --publish never"
++  },
++  "devDependencies": {
++    "electron": "latest",
++    "electron-builder": "latest"
++  },
++  "build": {
++    "appId": "com.cmezav.kaoruvideo",
++    "productName": "Kaoru Video",
++    "executableName": "KaoruVideo",
++    "directories": { "output": "dist", "buildResources": "assets" },
++    "files": ["desktop/**/*", "assets/kaoru.ico", "package.json"],
++    "extraResources": [{"from":"build-bin/KaoruBackend.exe","to":"KaoruBackend.exe"}],
++    "win": {"icon":"assets/kaoru.ico","target":"nsis","artifactName":"KaoruVideo-Setup-${version}-${arch}.${ext}"},
++    "nsis": {"oneClick":false,"perMachine":false,"allowToChangeInstallationDirectory":false,"createDesktopShortcut":true,"createStartMenuShortcut":true,"shortcutName":"Kaoru Video","deleteAppDataOnUninstall":false}
++  }
++}
+diff --git a/platform_other.go b/platform_other.go
+index da90644..6f3afdd 100644
+--- a/platform_other.go
++++ b/platform_other.go
+@@ -5,12 +5,12 @@ package main
+ import (
+ 	"errors"
+ 	"fmt"
++	"os"
+ 	"os/exec"
+ )
+ 
+-func launch(url, root string) error { return exec.Command("xdg-open", url).Start() }
+-func chooseDir() (string, error)    { return "", errors.New("Escribe la ruta manualmente") }
+-func openDir(p string) error        { return exec.Command("xdg-open", p).Start() }
+-func report(e error)                { fmt.Println(e) }
++func chooseDir() (string, error) { return "", errors.New("Escribe la ruta manualmente") }
++func openDir(p string) error     { return exec.Command("xdg-open", p).Start() }
++func report(e error)             { fmt.Fprintln(os.Stderr, e) }
+ 
+ func lockInstance() error { return nil }
+diff --git a/platform_windows.go b/platform_windows.go
+index 4840770..4ec805a 100644
+--- a/platform_windows.go
++++ b/platform_windows.go
+@@ -5,7 +5,6 @@ import (
+ 	"fmt"
+ 	"os"
+ 	"os/exec"
+-	"path/filepath"
+ 	"strings"
+ 	"syscall"
+ 	"unsafe"
+@@ -16,24 +15,16 @@ func hidden(name string, args ...string) *exec.Cmd {
+ 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+ 	return c
+ }
+-func launch(url, root string) error {
+-	for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles"), os.Getenv("LOCALAPPDATA")} {
+-		if base == "" {
+-			continue
+-		}
+-		p := filepath.Join(base, "Microsoft", "Edge", "Application", "msedge.exe")
+-		if _, e := os.Stat(p); e == nil {
+-			return exec.Command(p, "--app="+url, "--user-data-dir="+filepath.Join(root, "edge-profile"), "--no-first-run", "--disable-features=msEdgeSidebarV2").Start()
+-		}
+-	}
+-	return hidden("rundll32.exe", "url.dll,FileProtocolHandler", url).Start()
+-}
+ func chooseDir() (string, error) {
+ 	b, e := hidden("powershell.exe", "-NoProfile", "-STA", "-Command", `Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description='Kaoru Video: carpeta de capturas'; if($d.ShowDialog() -eq 'OK'){[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::Write($d.SelectedPath)}`).Output()
+ 	return strings.TrimSpace(string(b)), e
+ }
+ func openDir(p string) error { return exec.Command("explorer.exe", p).Start() }
+ func report(e error) {
++	if os.Getenv("KAORU_DESKTOP") == "1" {
++		fmt.Fprintln(os.Stderr, e)
++		return
++	}
+ 	msg := strings.ReplaceAll(e.Error(), "'", "''")
+ 	_ = hidden("powershell.exe", "-NoProfile", "-Command", fmt.Sprintf("Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('%s','Kaoru Video')", msg)).Run()
+ }
+diff --git a/scripts/build.ps1 b/scripts/build.ps1
+index 49a6457..aded3e6 100644
+--- a/scripts/build.ps1
++++ b/scripts/build.ps1
+@@ -1,10 +1,19 @@
++param([string]$Backend = '')
+ $ErrorActionPreference = 'Stop'
+ Set-Location (Join-Path $PSScriptRoot '..')
+-if (-not (Get-Command go -ErrorAction SilentlyContinue)) { throw 'Instala Go desde https://go.dev/dl/ y vuelve a ejecutar.' }
+-New-Item -ItemType Directory -Force dist | Out-Null
+-$env:GOOS = 'windows'
+-$env:GOARCH = 'amd64'
+-$env:CGO_ENABLED = '0'
+-go build -trimpath -ldflags '-H=windowsgui -s -w' -o dist/KaoruVideo.exe .
+-if ($LASTEXITCODE -ne 0) { throw 'Error al compilar' }
+-Write-Host 'Listo: dist\KaoruVideo.exe'
++if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) { throw 'Instala Node.js LTS (https://nodejs.org/) y vuelve a ejecutar.' }
++New-Item -ItemType Directory -Force build-bin | Out-Null
++if ($Backend) {
++    Copy-Item -LiteralPath $Backend -Destination 'build-bin/KaoruBackend.exe' -Force
++} else {
++    if (-not (Get-Command go -ErrorAction SilentlyContinue)) { throw 'Instala Go desde https://go.dev/dl/ o usa -Backend con el binario incluido en el parche.' }
++    $env:GOOS = 'windows'; $env:GOARCH = 'amd64'; $env:CGO_ENABLED = '0'
++    go build -trimpath -ldflags '-s -w' -o build-bin/KaoruBackend.exe .
++    if ($LASTEXITCODE -ne 0) { throw 'Error al compilar el servicio local.' }
++}
++if (Test-Path package-lock.json) { npm.cmd ci --no-audit --no-fund } else { npm.cmd install --no-audit --no-fund }
++if ($LASTEXITCODE -ne 0) { throw 'No se pudo instalar Electron y electron-builder. Comprueba Internet y Node.js.' }
++$env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
++npm.cmd run package:win
++if ($LASTEXITCODE -ne 0) { throw 'Error al empaquetar Kaoru Video.' }
++Write-Host 'Instalador listo: dist\KaoruVideo-Setup-1.1.0-x64.exe' -ForegroundColor Green
+diff --git a/tests/timeline.test.cjs b/tests/timeline.test.cjs
+new file mode 100644
+index 0000000..4f1e095
+--- /dev/null
++++ b/tests/timeline.test.cjs
+@@ -0,0 +1,15 @@
++const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');
++const ctx=vm.createContext({});vm.runInContext(fs.readFileSync('web/timeline.js','utf8'),ctx);
++test('preview arrow follows center of slider thumb including endpoints',()=>{const r={left:100,width:300};assert.equal(ctx.timelinePosition(r,0),108);assert.equal(ctx.timelinePosition(r,.5),250);assert.equal(ctx.timelinePosition(r,1),392);assert.equal(ctx.timelinePosition(r,2),392);assert.equal(ctx.timelinePosition(r,-1),108)});
++
++test('drag previews with independent decoder and commits only on release', async()=>{
++ class Element {constructor(){this.events={};this.style={setProperty(){}};this.offsetWidth=252;this.offsetHeight=170;this.value='0';this.max='10';this.hidden=true;} addEventListener(k,f){(this.events[k]??=[]).push(f)} emit(k,e={}){for(const f of this.events[k]||[])f(e)} getBoundingClientRect(){return {left:100,top:400,width:300}} }
++ const items=Object.fromEntries(['timeline','seekPreview','seekPreviewCanvas','seekPreviewTime','seekPreviewStatus','current'].map(k=>[k,new Element()]));let draws=0;items.seekPreviewCanvas.getContext=()=>({clearRect(){},fillRect(){},drawImage(){draws++}});
++ const main=new Element();main.duration=10;main.currentTime=2;main.src='http://127.0.0.1/video';main.pause=()=>{};
++ const decoder={duration:10,currentTime:0,readyState:2,videoWidth:320,videoHeight:240,seeking:false,removeAttribute(){},load(){this.onloadeddata?.()}};
++ const win=new Element();win.innerWidth=1200;const commits=[];
++ const c=vm.createContext({$:k=>items[k],video:main,currentId:'abc',document:{createElement:()=>decoder,querySelectorAll:()=>[]},window:win,stopSlow(){},updateTime(){},seek:t=>{commits.push(t);main.currentTime=t},guard:f=>f,formatTime:t=>String(t),setTimeout,clearTimeout});
++ vm.runInContext(fs.readFileSync('web/timeline.js','utf8')+'\nbindTimeline();',c);
++ const range=items.timeline;range.emit('pointerdown',{button:0,pointerId:1});range.value='4.5';range.emit('input');decoder.onseeked();assert.equal(draws,2);assert.equal(items.seekPreview.hidden,false);assert.equal(items.seekPreviewTime.textContent,'4.5');assert.equal(main.currentTime,2);assert.equal(commits.length,0);
++ range.emit('change');win.emit('pointerup',{pointerId:1});await new Promise(r=>setTimeout(r,10));assert.deepEqual(commits,[4.5]);assert.equal(items.seekPreview.hidden,true);
++});
+diff --git a/web/index.html b/web/index.html
+index eef572e..cfd4242 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -2,8 +2,8 @@
+ <aside><div class="brand"><img src="icon.png" alt=""><div><strong>KAORU<span>.</span></strong><small>VIDEO STUDIO</small></div></div><div class="navlabel">ESPACIO DE TRABAJO</div><nav><button class="nav active" data-page="player">◉ <span>Reproductor</span></button><button class="nav" data-page="bookmarks">◇ <span>Bookmarks</span><b id="badge">0</b></button><button class="nav" data-page="settings">⚙ <span>Configuración</span></button></nav><div class="navlabel libtitle">BIBLIOTECA <button id="add" title="Importar MP4">＋</button></div><input id="file" type="file" accept="video/mp4,.mp4" multiple hidden><input id="searchVideo" class="search" placeholder="Buscar video…"><div id="library" class="library"></div><div class="sidebottom"><small>LOCAL · SIN NUBE</small><button id="exit" class="ghost">Salir de Kaoru</button></div></aside>
+ <main><header><div><div class="eyebrow">KAORU / <span id="crumb">REPRODUCTOR</span></div><h1 id="pageTitle">Reproductor</h1></div><div class="header-actions"><span class="pill"><i></i> Local</span><button id="addTop" class="primary">＋ Importar MP4</button></div></header>
+ <section id="player" class="page"><div class="player-top"><div><h2 id="videoName">Selecciona un video</h2><small id="videoInfo">MP4 · Fotogramas en resolución original</small></div><button id="fullscreen" title="Pantalla completa" class="ghost">⛶ Pantalla completa</button></div><div id="stage" class="stage"><div id="empty" class="empty"><img src="icon.png" alt=""><h2>Tu estudio de video</h2><p>Importa un MP4 para comenzar a explorar sus fotogramas.</p><button id="emptyAdd" class="primary">Elegir video</button></div><video id="video" preload="metadata" playsinline></video><canvas id="cropCanvas" hidden></canvas><div class="full-tools"><button id="fullSnap" title="Guardar fotograma">▣ Captura PNG</button><button id="fullMark">◇ Bookmark</button><button id="fullExit">Salir ⛶</button></div><div id="cropHint" hidden>Arrastra para seleccionar · mueve o ajusta las esquinas</div></div>
+-<div class="timeline"><input id="timeline" type="range" min="0" max="1" value="0" step="0.001" aria-label="Línea de tiempo"><div class="time-row"><span id="current">00:00:00.000</span><span id="frameTime" title="Marca temporal del fotograma decodificado, cuando el navegador la informa">Fotograma: —</span><span id="duration">00:00:00.000</span></div><div class="transport"><button id="back" title="Retroceder 0.1 segundos">−0.1s</button><button id="play" class="play" title="Reproducir / pausar">▶</button><button id="forward" title="Avanzar 0.1 segundos">+0.1s</button><div class="separator"></div><button id="mute" title="Silenciar">🔊</button><input id="volume" type="range" min="0" max="1" value="1" step="0.01" aria-label="Volumen"><div class="spacer"></div><span id="resolution" class="pill">—</span></div></div>
++<div class="timeline"><input id="timeline" type="range" min="0" max="1" value="0" step="0.001" aria-label="Línea de tiempo"><div id="seekPreview" class="seek-preview" hidden aria-hidden="true"><canvas id="seekPreviewCanvas" width="240" height="135"></canvas><div class="seek-preview-info"><span id="seekPreviewTime">00:00:00.000</span><small id="seekPreviewStatus"></small></div></div><div class="time-row"><span id="current">00:00:00.000</span><span id="frameTime" title="Marca temporal del fotograma decodificado, cuando el navegador la informa">Fotograma: —</span><span id="duration">00:00:00.000</span></div><div class="transport"><button id="back" title="Retroceder 0.1 segundos">−0.1s</button><button id="play" class="play" title="Reproducir / pausar">▶</button><button id="forward" title="Avanzar 0.1 segundos">+0.1s</button><div class="separator"></div><button id="mute" title="Silenciar">🔊</button><input id="volume" type="range" min="0" max="1" value="1" step="0.01" aria-label="Volumen"><div class="spacer"></div><span id="resolution" class="pill">—</span></div></div>
+ <div class="tools"><article><div class="label">01 / TIEMPO EXACTO</div><h3>Ir a un instante</h3><div class="fields"><label>Hora<input id="hour" type="number" min="0" value="0"></label><label>Min<input id="minute" type="number" min="0" max="59" value="0"></label><label>Seg<input id="second" type="number" min="0" value="0"></label><label>ms (op.)<input id="ms" type="number" min="0" max="999" placeholder="000"></label></div><div class="actions"><button id="jump" class="primary">Ir al tiempo</button><button id="useTime">Usar actual</button></div><small>El fotograma disponible depende de los FPS del video.</small></article><article><div class="label">02 / REPRODUCCIÓN</div><h3>Velocidad <span id="speedValue">1×</span></h3><select id="speed"><option value="0.01">0.01× · ultra lenta</option><option value="0.05">0.05×</option><option value="0.1">0.10×</option><option value="0.25">0.25×</option><option value="0.5">0.50×</option><option value="0.75">0.75×</option><option value="1" selected>1× · normal</option><option value="1.5">1.5×</option><option value="2">2×</option></select><div class="actions"><button id="prevFrame">−1 paso</button><button id="nextFrame">+1 paso</button><label class="fps">FPS<input id="fps" type="number" value="30" min="1" max="240"></label></div><small>Pasos estimados según FPS configurados.</small></article><article><div class="label">03 / EXPORTACIÓN</div><h3>Captura PNG</h3><div class="actions"><button id="captureFull" class="primary">▣ Fotograma completo</button></div><div class="actions"><button id="selectCrop">⌗ Seleccionar región</button><button id="captureCrop" disabled>Guardar recorte</button><button id="cancelCrop" hidden>Cancelar</button></div><small>Sin escalado ni compresión con pérdida.</small></article></div><div class="bookmark-strip"><div><h3>Bookmarks de este video</h3><small>Guarda el momento actual con una miniatura.</small></div><button id="newBookmark" class="primary">＋ Crear bookmark</button></div><div id="recent" class="mini-grid"></div></section>
+ <section id="bookmarks" class="page" hidden><div class="module-head"><div><h2>Tu colección de momentos</h2><p>Organiza, personaliza y vuelve a cada instante.</p></div><button id="exportAll" class="primary">↓ Exportar ZIP</button></div><div class="filter"><input id="searchBookmarks" placeholder="Buscar título o nota…"><select id="filterVideo"><option value="">Todos los videos</option></select><select id="sortBookmarks"><option value="new">Más recientes</option><option value="time">Por tiempo</option><option value="title">Por título</option></select></div><div id="bookmarkGrid" class="bookmark-grid"></div></section>
+ <section id="settings" class="page" hidden><article class="settings"><div class="label">ALMACENAMIENTO</div><h2>Ruta de capturas</h2><p>Los PNG se guardan automáticamente en esta carpeta sin pedir confirmación.</p><label>Carpeta de destino<input id="output" type="text" placeholder="C:\Users\…\Downloads"></label><div class="actions"><button id="chooseDir">Examinar…</button><button id="saveSettings" class="primary">Guardar configuración</button><button id="openDir">Abrir carpeta</button></div><hr><h3>Biblioteca local</h3><p>Los videos importados son copias guardadas en los datos de Kaoru. Cambiar el nombre o eliminar un video aquí no modifica el original. Eliminar un video también elimina sus bookmarks.</p><hr><h3>Atajos</h3><p>Espacio: reproducir/pausar · ←/→: 0.1 s · C: captura completa · B: bookmark · Esc: cancelar selección.</p></article></section>
+-</main><dialog id="bookmarkDialog"><form id="bookmarkForm"><div class="dialog-title"><div><div class="label">MOMENTO GUARDADO</div><h2 id="dialogTitle">Nuevo bookmark</h2></div><button type="button" id="closeDialog" class="ghost">✕</button></div><img id="preview" alt="Vista previa del fotograma"><div id="previewTime" class="pill"></div><label>Título<input id="bmTitle" required maxlength="100" placeholder="Ej. Escena favorita"></label><label>Nota<textarea id="bmNote" rows="3" placeholder="Detalles del momento…"></textarea></label><div class="fields stylefields"><label>Tarjeta<input id="bmColor" type="color" value="#31254b"></label><label>Texto<input id="bmText" type="color" value="#ffffff"></label><label>Tamaño<input id="bmSize" type="number" min="10" max="36" value="16"></label><label>Fuente<select id="bmFont"><option>Segoe UI</option><option>Arial</option><option>Georgia</option><option>Verdana</option><option>Tahoma</option><option>Consolas</option><option>Times New Roman</option><option>Calibri</option><option>Otra…</option></select></label></div><input id="customFont" placeholder="Nombre de fuente instalada" hidden><div id="stylePreview">Vista previa de estilo</div><div class="actions"><button type="button" id="cancelDialog">Cancelar</button><button id="saveBookmark" class="primary" type="submit">Guardar bookmark</button></div></form></dialog><div id="toast" role="status"></div><script src="core.js"></script><script src="player.js"></script><script src="crop.js"></script><script src="library.js"></script><script src="marks.js"></script><script src="app.js"></script></body></html>
++</main><dialog id="bookmarkDialog"><form id="bookmarkForm"><div class="dialog-title"><div><div class="label">MOMENTO GUARDADO</div><h2 id="dialogTitle">Nuevo bookmark</h2></div><button type="button" id="closeDialog" class="ghost">✕</button></div><img id="preview" alt="Vista previa del fotograma"><div id="previewTime" class="pill"></div><label>Título<input id="bmTitle" required maxlength="100" placeholder="Ej. Escena favorita"></label><label>Nota<textarea id="bmNote" rows="3" placeholder="Detalles del momento…"></textarea></label><div class="fields stylefields"><label>Tarjeta<input id="bmColor" type="color" value="#31254b"></label><label>Texto<input id="bmText" type="color" value="#ffffff"></label><label>Tamaño<input id="bmSize" type="number" min="10" max="36" value="16"></label><label>Fuente<select id="bmFont"><option>Segoe UI</option><option>Arial</option><option>Georgia</option><option>Verdana</option><option>Tahoma</option><option>Consolas</option><option>Times New Roman</option><option>Calibri</option><option>Otra…</option></select></label></div><input id="customFont" placeholder="Nombre de fuente instalada" hidden><div id="stylePreview">Vista previa de estilo</div><div class="actions"><button type="button" id="cancelDialog">Cancelar</button><button id="saveBookmark" class="primary" type="submit">Guardar bookmark</button></div></form></dialog><dialog id="renameDialog"><form method="dialog"><h2>Renombrar video</h2><label>Nuevo nombre<input id="renameInput" required maxlength="100"></label><div class="actions"><button value="cancel" formnovalidate>Cancelar</button><button class="primary" value="save">Guardar</button></div></form></dialog><div id="toast" role="status"></div><script src="core.js"></script><script src="player.js"></script><script src="timeline.js"></script><script src="crop.js"></script><script src="library.js"></script><script src="marks.js"></script><script src="app.js"></script></body></html>
+diff --git a/web/library.js b/web/library.js
+index 0f1112a..2fbd16b 100644
+--- a/web/library.js
++++ b/web/library.js
+@@ -1,6 +1,8 @@
+ 'use strict';
+ async function loadVideo(id,t){const item=state.videos.find(x=>x.id===id);if(!item)throw new Error('Video no encontrado');page('player');stopSlow();cancelCrop();if(currentId!==id||!video.getAttribute('src')){currentId=id;$('frameTime').textContent='Fotograma: —';video.src=apiPath('video/'+id);$('empty').hidden=true;$('videoName').textContent=item.name;video.load();if(t!==undefined){await new Promise((resolve,reject)=>{let timer;const clean=()=>{clearTimeout(timer);video.removeEventListener('loadeddata',done);video.removeEventListener('error',bad)};const done=()=>{clean();resolve()};const bad=()=>{clean();reject(new Error('No se pudo cargar el video'))};video.addEventListener('loadeddata',done,{once:true});video.addEventListener('error',bad,{once:true});timer=setTimeout(bad,15000)})}}if(t!==undefined)await seek(t);renderLibrary();renderRecent()}
+ function clearVideo(){stopSlow();video.pause();video.removeAttribute('src');video.load();currentId='';$('frameTime').textContent='Fotograma: —';$('empty').hidden=false;$('videoName').textContent='Selecciona un video';$('videoInfo').textContent='MP4 · Fotogramas en resolución original';$('resolution').textContent='—';cancelCrop();updateTime()}
+-function renderLibrary(){const target=$('library');target.replaceChildren();const q=$('searchVideo').value.toLowerCase();for(const v of state.videos.filter(x=>x.name.toLowerCase().includes(q))){const row=el('div','libitem'+(v.id===currentId?' active':''));const name=btn('▷ '+v.name,()=>loadVideo(v.id));name.className='libname';name.title=v.name;const edit=btn('✎',async()=>{const n=prompt('Nuevo nombre del video',v.name);if(n===null)return;await api('rename',{id:v.id,name:n});await refresh();if(currentId===v.id)$('videoName').textContent=activeVideo().name});edit.className='tiny';edit.title='Renombrar';const del=btn('×',async()=>{if(!confirm('¿Eliminar esta copia de Kaoru y sus bookmarks? El archivo original no se elimina.'))return;if(currentId===v.id)clearVideo();await api('delete-video',{id:v.id});await refresh()});del.className='tiny';del.title='Eliminar';row.append(name,edit,del);target.append(row)}if(!target.children.length)target.append(el('p','placeholder',q?'Sin coincidencias':'Aún no hay videos.'))}
++function renderLibrary(){const target=$('library');target.replaceChildren();const q=$('searchVideo').value.toLowerCase();for(const v of state.videos.filter(x=>x.name.toLowerCase().includes(q))){const row=el('div','libitem'+(v.id===currentId?' active':''));const name=btn('▷ '+v.name,()=>loadVideo(v.id));name.className='libname';name.title=v.name;const edit=btn('✎',async()=>{const n=await askVideoName(v.name);if(n===null)return;await api('rename',{id:v.id,name:n});await refresh();if(currentId===v.id)$('videoName').textContent=activeVideo().name});edit.className='tiny';edit.title='Renombrar';const del=btn('×',async()=>{if(!confirm('¿Eliminar esta copia de Kaoru y sus bookmarks? El archivo original no se elimina.'))return;if(currentId===v.id)clearVideo();await api('delete-video',{id:v.id});await refresh()});del.className='tiny';del.title='Eliminar';row.append(name,edit,del);target.append(row)}if(!target.children.length)target.append(el('p','placeholder',q?'Sin coincidencias':'Aún no hay videos.'))}
+ let importing=false;async function importFiles(files){if(importing)return;importing=true;try{let first;for(const file of files){toast('Importando '+file.name+'…');const v=await api('import?name='+enc(file.name),file);first??=v.id;await refresh()}if(first)await loadVideo(first);toast('Importación completada')}finally{importing=false;$('file').value=''}}
+ function bindLibrary(){for(const id of ['add','addTop','emptyAdd'])$(id).onclick=()=>$('file').click();$('file').onchange=guard(()=>importFiles(Array.from($('file').files)));$('searchVideo').oninput=renderLibrary;const stage=$('stage');stage.ondragover=e=>{e.preventDefault();stage.style.borderColor='#bc9cff'};stage.ondragleave=()=>stage.style.borderColor='';stage.ondrop=guard(async e=>{e.preventDefault();stage.style.borderColor='';await importFiles(Array.from(e.dataTransfer.files))})}
++
++function askVideoName(name){return new Promise(resolve=>{const d=$('renameDialog'),input=$('renameInput');input.value=name;d.returnValue='cancel';d.addEventListener('close',()=>resolve(d.returnValue==='save'?input.value:null),{once:true});d.showModal();input.select();});}
+diff --git a/web/player.js b/web/player.js
+index 7f642c4..ed2853a 100644
+--- a/web/player.js
++++ b/web/player.js
+@@ -1,10 +1,10 @@
+ 'use strict';
+-function updateTime(){ $('current').textContent=formatTime(video.currentTime);$('duration').textContent=formatTime(video.duration);$('timeline').max=Number.isFinite(video.duration)?video.duration:1;$('timeline').value=video.currentTime; }
++function updateTime(){ if(!timelineDragging)$('current').textContent=formatTime(video.currentTime);$('duration').textContent=formatTime(video.duration);$('timeline').max=Number.isFinite(video.duration)?video.duration:1;if(!timelineDragging)$('timeline').value=video.currentTime; }
+ async function seek(t){if(!currentId||!Number.isFinite(video.duration))throw new Error('El video todavía no está listo');if(!Number.isFinite(t))throw new Error('Tiempo inválido');video.pause();const target=Math.min(Math.max(0,t),Math.max(0,video.duration-.000001));if(Math.abs(video.currentTime-target)<.000001&&!video.seeking){updateTime();return}await new Promise((resolve,reject)=>{let timer;const clean=()=>{clearTimeout(timer);video.removeEventListener('seeked',done);video.removeEventListener('error',bad)};const done=()=>{clean();resolve()};const bad=()=>{clean();reject(new Error('No se pudo navegar al instante'))};video.addEventListener('seeked',done,{once:true});video.addEventListener('error',bad,{once:true});timer=setTimeout(bad,10000);video.currentTime=target});updateTime()}
+ function setTimeFields(){const n=Math.round(video.currentTime*1000);$('hour').value=Math.floor(n/3600000);$('minute').value=Math.floor(n/60000)%60;$('second').value=Math.floor(n/1000)%60;$('ms').value=n%1000}
+ async function jump(){const fields=['hour','minute','second','ms'].map(k=>Number($(k).value||0));if(fields.some(x=>!Number.isInteger(x)||x<0)||fields[1]>59||fields[3]>999)throw new Error('Usa enteros positivos, minutos 0–59 y ms 0–999');await seek(fields[0]*3600+fields[1]*60+fields[2]+fields[3]/1000)}
+ let slowTimer=null;function stopSlow(){if(slowTimer){clearInterval(slowTimer);slowTimer=null} $('play').textContent='▶'}
+ async function togglePlay(){requireVideo();if(slowTimer){stopSlow();return}if(!video.paused){video.pause();return}const rate=Number($('speed').value);if(rate<.25){video.pause();$('play').textContent='⏸';let busy=false;slowTimer=setInterval(async()=>{if(busy)return;if(video.currentTime>=video.duration-.005){stopSlow();return}busy=true;try{await seek(video.currentTime+rate*.15)}catch(e){stopSlow();toast(e.message)}finally{busy=false}},150);return}video.playbackRate=rate;await video.play()}
+-function bindPlayer(){if('requestVideoFrameCallback' in video){const track=(_,meta)=>{$('frameTime').textContent='Fotograma: '+formatTime(meta.mediaTime);video.requestVideoFrameCallback(track)};video.requestVideoFrameCallback(track)}video.addEventListener('loadedmetadata',()=>{updateTime();$('resolution').textContent=`${video.videoWidth} × ${video.videoHeight}`;$('videoInfo').textContent=`MP4 · ${formatTime(video.duration)} · ${video.videoWidth} × ${video.videoHeight}`});video.addEventListener('timeupdate',updateTime);video.addEventListener('play',()=>{$('play').textContent='⏸';cancelCrop()});video.addEventListener('pause',()=>{if(!slowTimer)$('play').textContent='▶'});video.addEventListener('error',()=>toast('No se puede reproducir este MP4. Comprueba el códec (H.264 recomendado).'));$('play').onclick=guard(togglePlay);$('jump').onclick=guard(async()=>{stopSlow();await jump()});$('useTime').onclick=setTimeFields;for(const id of ['hour','minute','second','ms'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter')$('jump').click()});$('timeline').oninput=()=>{$('current').textContent=formatTime(Number($('timeline').value))};$('timeline').onchange=guard(async()=>{stopSlow();await seek(Number($('timeline').value))});$('speed').onchange=()=>{stopSlow();video.pause();const s=Number($('speed').value);$('speedValue').textContent=s+'×';if(s>=.25)video.playbackRate=s};const step=async(d)=>{stopSlow();await seek(video.currentTime+d)};$('back').onclick=guard(()=>step(-.1));$('forward').onclick=guard(()=>step(.1));$('prevFrame').onclick=guard(()=>step(-1/Math.max(1,Number($('fps').value)||30)));$('nextFrame').onclick=guard(()=>step(1/Math.max(1,Number($('fps').value)||30)));$('volume').oninput=()=>video.volume=Number($('volume').value);$('mute').onclick=()=>{video.muted=!video.muted;$('mute').textContent=video.muted?'🔇':'🔊'};$('fullscreen').onclick=guard(async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await $('stage').requestFullscreen()});video.onclick=guard(togglePlay)}
++function bindPlayer(){if('requestVideoFrameCallback' in video){const track=(_,meta)=>{$('frameTime').textContent='Fotograma: '+formatTime(meta.mediaTime);video.requestVideoFrameCallback(track)};video.requestVideoFrameCallback(track)}video.addEventListener('loadedmetadata',()=>{updateTime();$('resolution').textContent=`${video.videoWidth} × ${video.videoHeight}`;$('videoInfo').textContent=`MP4 · ${formatTime(video.duration)} · ${video.videoWidth} × ${video.videoHeight}`});video.addEventListener('timeupdate',updateTime);video.addEventListener('play',()=>{$('play').textContent='⏸';cancelCrop()});video.addEventListener('pause',()=>{if(!slowTimer)$('play').textContent='▶'});video.addEventListener('error',()=>toast('No se puede reproducir este MP4. Comprueba el códec (H.264 recomendado).'));$('play').onclick=guard(togglePlay);$('jump').onclick=guard(async()=>{stopSlow();await jump()});$('useTime').onclick=setTimeFields;for(const id of ['hour','minute','second','ms'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter')$('jump').click()});bindTimeline();$('speed').onchange=()=>{stopSlow();video.pause();const s=Number($('speed').value);$('speedValue').textContent=s+'×';if(s>=.25)video.playbackRate=s};const step=async(d)=>{stopSlow();await seek(video.currentTime+d)};$('back').onclick=guard(()=>step(-.1));$('forward').onclick=guard(()=>step(.1));$('prevFrame').onclick=guard(()=>step(-1/Math.max(1,Number($('fps').value)||30)));$('nextFrame').onclick=guard(()=>step(1/Math.max(1,Number($('fps').value)||30)));$('volume').oninput=()=>video.volume=Number($('volume').value);$('mute').onclick=()=>{video.muted=!video.muted;$('mute').textContent=video.muted?'🔇':'🔊'};$('fullscreen').onclick=guard(async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await $('stage').requestFullscreen()});video.onclick=guard(togglePlay)}
+ function captureBlob(rect){requireVideo();const c=document.createElement('canvas');let x=0,y=0,w=video.videoWidth,h=video.videoHeight;if(rect){x=Math.floor(rect.x);y=Math.floor(rect.y);w=Math.max(1,Math.min(video.videoWidth-x,Math.ceil(rect.x+rect.w)-x));h=Math.max(1,Math.min(video.videoHeight-y,Math.ceil(rect.y+rect.h)-y))}c.width=w;c.height=h;c.getContext('2d').drawImage(video,x,y,w,h,0,0,w,h);return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(new Error('No se pudo crear el PNG')),'image/png'))}
+ async function saveCapture(rect){stopSlow();video.pause();if(video.seeking)await new Promise((r,j)=>{const t=setTimeout(()=>j(new Error('Espera a que termine la búsqueda')),5000);video.addEventListener('seeked',()=>{clearTimeout(t);r()},{once:true})});const b=await captureBlob(rect);const name=(activeVideo()?.name||'Kaoru')+'_'+formatTime(video.currentTime).replaceAll(':','-')+(rect?'_recorte':'');const r=await api('capture?name='+enc(name),b);toast('PNG guardado: '+r.path)}
+diff --git a/web/style.css b/web/style.css
+index bbfd6ee..cc41c36 100644
+--- a/web/style.css
++++ b/web/style.css
+@@ -1,3 +1,13 @@
+ :root{color-scheme:dark;--bg:#110f18;--panel:#1c1826;--border:#342d42;--muted:#a49bb3;--text:#f3effa;--accent:#bc9cff;--accent2:#8656ec}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 'Segoe UI',system-ui,sans-serif;display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--border);border-radius:8px;background:#262131;padding:8px 12px;white-space:nowrap}button:hover{background:#393049;border-color:#705a95}button:disabled{opacity:.42;cursor:not-allowed}button.primary{background:linear-gradient(135deg,#c8adff,#9e77f3);color:#1c102d;font-weight:700;border-color:transparent}button.primary:hover{filter:brightness(1.12)}button.ghost{background:transparent}input,select,textarea{background:#15121e;border:1px solid var(--border);border-radius:8px;padding:9px;min-width:0;width:100%}input:focus,select:focus,textarea:focus{outline:2px solid #a780ff;outline-offset:1px}input[type=range]{padding:0;accent-color:var(--accent);cursor:pointer}input[type=color]{padding:3px;height:39px}label{display:grid;gap:5px;color:var(--muted);font-size:12px}h1,h2,h3,p{margin:0}h1{font-size:29px;letter-spacing:-.8px}h2{font-size:19px}h3{font-size:15px}small,p{color:var(--muted)}[hidden]{display:none!important}aside{background:#15121e;border-right:1px solid var(--border);padding:20px 14px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:12px}.brand{display:flex;align-items:center;gap:10px;margin:0 4px 20px}.brand img{width:47px;height:47px}.brand strong{font-size:22px;letter-spacing:2px}.brand span{color:var(--accent)}.brand small{display:block;font-size:9px;letter-spacing:2px}.navlabel,.label,.eyebrow{font-size:10px;letter-spacing:1.4px;font-weight:700;color:var(--muted)}nav{display:grid;gap:4px}.nav{display:flex;gap:12px;align-items:center;text-align:left;border-color:transparent;background:transparent;color:var(--muted)}.nav.active{background:#2c2243;color:#dfccff;border-color:#49365f}.nav b{margin-left:auto;font-size:11px}.libtitle{display:flex;align-items:center;justify-content:space-between;margin-top:16px}.libtitle button{padding:2px 8px}.library{overflow:auto;flex:1;min-height:0}.libitem{display:flex;align-items:center;border:1px solid transparent;border-radius:8px;padding:5px 3px;gap:3px}.libitem.active{background:#292039;border-color:#513e70}.libitem .libname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left;background:transparent;border:0;padding:7px 5px}.libitem .tiny{padding:4px 6px;font-size:12px;background:transparent;border:0}.sidebottom{display:grid;gap:10px}.sidebottom small{font-size:10px;letter-spacing:1px}main{padding:24px 30px 40px;min-width:0;max-width:1800px;width:100%;margin:auto}header,.player-top,.bookmark-strip,.module-head,.header-actions,.transport,.actions,.time-row,.dialog-title{display:flex;align-items:center;gap:12px}header,.player-top,.bookmark-strip,.module-head,.time-row,.dialog-title{justify-content:space-between}header{margin-bottom:24px}.eyebrow{color:var(--accent);margin-bottom:4px}.pill{border:1px solid var(--border);border-radius:99px;padding:5px 10px;font-size:11px;color:var(--muted);white-space:nowrap}.pill i{width:7px;height:7px;display:inline-block;border-radius:50%;background:#77d4b1;margin-right:5px}.player-top{margin-bottom:12px}.stage{position:relative;display:grid;place-items:center;width:100%;height:clamp(245px,48vh,620px);background:#09070d;border:1px solid #3a304e;border-radius:14px 14px 0 0;overflow:hidden}.stage video{width:100%;height:100%;object-fit:contain;display:block}.stage video:not([src]){visibility:hidden}.empty{position:absolute;z-index:1;text-align:center;display:grid;justify-items:center;gap:12px;padding:20px}.empty img{width:78px;height:78px;filter:drop-shadow(0 0 30px #8055e377)}.stage:fullscreen{height:100%;border:0;border-radius:0}.stage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;z-index:2}.stage #cropHint{position:absolute;z-index:3;top:12px;left:50%;transform:translateX(-50%);background:#1c142de8;padding:6px 12px;border-radius:6px;pointer-events:none;font-size:12px}.timeline{background:var(--panel);border:1px solid var(--border);border-top:0;padding:12px 17px;border-radius:0 0 14px 14px}.time-row{font:12px Consolas,monospace;color:#c8b7e2;margin-top:2px}.transport{margin-top:8px}.transport .play{background:var(--accent);color:#201331;font-weight:700;width:43px}.transport #volume{max-width:85px}.separator{width:1px;height:28px;background:var(--border)}.spacer{flex:1}.tools{display:grid;grid-template-columns:1.1fr 1fr 1.15fr;gap:12px;margin-top:15px}article{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:15px;min-width:0;display:grid;gap:10px;align-content:start}.label{color:#ba99f7}.fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.actions{flex-wrap:wrap;gap:7px}.actions button{font-size:12px}.tools small{font-size:11px}.fps{display:flex;align-items:center;gap:4px}.fps input{width:55px;padding:5px}.bookmark-strip{margin:25px 0 12px}.mini-grid,.bookmark-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:13px}.bmcard{border:1px solid #ffffff24;border-radius:12px;overflow:hidden;background:#31254b;display:grid;align-content:start}.bmcard img{width:100%;aspect-ratio:16/9;object-fit:contain;background:#08060d;cursor:pointer}.bmcard .bmcontent{padding:12px;display:grid;gap:7px;overflow-wrap:anywhere}.bmcard .meta{font:11px Consolas,monospace;opacity:.8}.bmcard .bmactions{display:flex;flex-wrap:wrap;gap:5px}.bmcard .bmactions button{background:#15101caa;color:white;font:11px 'Segoe UI',sans-serif;padding:5px 8px}.module-head{margin-bottom:20px}.filter{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-bottom:20px}.settings{max-width:820px;gap:15px;padding:23px}.settings hr{width:100%;border:0;border-top:1px solid var(--border)}dialog{background:#211a2d;border:1px solid #655087;color:var(--text);border-radius:15px;padding:22px;width:min(520px,95vw);max-height:92vh;overflow:auto}dialog::backdrop{background:#08050cc9;backdrop-filter:blur(4px)}dialog form{display:grid;gap:12px}#preview{width:100%;max-height:190px;object-fit:contain;background:#09070e;border-radius:8px}#stylePreview{padding:12px;border-radius:8px}#toast{position:fixed;right:22px;bottom:22px;max-width:min(620px,85vw);z-index:100;background:#332748;border:1px solid #785da5;border-radius:10px;padding:12px 18px;box-shadow:0 12px 40px #0008;display:none;overflow-wrap:anywhere}.placeholder{color:var(--muted);padding:18px;border:1px dashed var(--border);border-radius:10px;grid-column:1/-1}@media(max-width:1100px){body{grid-template-columns:190px minmax(0,1fr)}main{padding:20px}.tools{grid-template-columns:1fr 1fr}.tools article:last-child{grid-column:1/-1}}@media(max-width:700px){body{display:block}aside{height:auto;position:relative}.library{max-height:150px}.tools,.filter{grid-template-columns:1fr}.tools article:last-child{grid-column:auto}header{align-items:flex-start}.header-actions{flex-wrap:wrap}.stage{height:300px}}
+ 
+ .stage video{position:absolute;inset:0;min-width:0;min-height:0}.full-tools{display:none}.stage:fullscreen .full-tools{display:flex;position:absolute;bottom:20px;right:20px;gap:8px;z-index:5;opacity:.2;transition:opacity .2s}.stage:fullscreen .full-tools:hover,.stage:fullscreen .full-tools:focus-within{opacity:1}
++/* Floating filmstrip preview; fixed positioning avoids clipping by the player. */
++#timeline{appearance:none;-webkit-appearance:none;height:18px;margin:0;background:transparent;border:0;display:block}
++#timeline::-webkit-slider-runnable-track{height:6px;border-radius:99px;background:#50435f;border:1px solid #75658d}
++#timeline::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:16px;height:16px;border:0;border-radius:50%;background:#d9c3ff;margin-top:-6px;box-shadow:0 0 8px #ab7bf655}
++#timeline:focus-visible{outline:2px solid #ae8bff;outline-offset:3px;border-radius:8px}
++.seek-preview{position:fixed;z-index:80;width:min(252px,calc(100vw - 12px));padding:5px;background:#1c1528;border:1px solid #b796fc;border-radius:10px;box-shadow:0 8px 28px #000b;pointer-events:none;--arrow-x:50%}
++.seek-preview:after{content:'';position:absolute;left:var(--arrow-x);bottom:-5px;transform:translateX(-50%) rotate(45deg);width:9px;height:9px;background:#1c1528;border-right:1px solid #b796fc;border-bottom:1px solid #b796fc}
++.seek-preview canvas{width:100%;height:auto;display:block;background:#09070d;border-radius:6px}
++.seek-preview-info{display:flex;align-items:center;justify-content:center;gap:8px;min-height:25px;font:12px Consolas,monospace;color:#f0e4ff}
++.seek-preview-info small{font:10px 'Segoe UI',sans-serif;color:#b7a4d0}
+diff --git a/web/timeline.js b/web/timeline.js
+new file mode 100644
+index 0000000..eeb26bd
+--- /dev/null
++++ b/web/timeline.js
+@@ -0,0 +1,36 @@
++'use strict';
++// Independent decoder: never changes the main video while the slider is dragged.
++let timelineDragging=false;
++function timelinePosition(rect,ratio,thumb=16){return rect.left+thumb/2+Math.max(0,rect.width-thumb)*Math.max(0,Math.min(1,ratio))}
++function bindTimeline(){
++  const slider=$('timeline'), popup=$('seekPreview'), canvas=$('seekPreviewCanvas'), label=$('seekPreviewTime'), status=$('seekPreviewStatus');
++  const decoder=document.createElement('video'); decoder.muted=true;decoder.preload='auto';decoder.playsInline=true;
++  let source='',pending=null,busy=false,visible=false,epoch=0,activePointer=null,timer=null;
++  const context=canvas.getContext('2d');
++  function hide(){visible=false;popup.hidden=true;pending=null;}
++  function reset(){epoch++;source='';pending=null;busy=false;clearTimeout(timer);decoder.onseeked=null;decoder.onloadeddata=null;decoder.onerror=null;decoder.removeAttribute('src');decoder.load();context.clearRect(0,0,canvas.width,canvas.height);hide();}
++  function position(t){const r=slider.getBoundingClientRect(),ratio=t/Math.max(.001,Number(slider.max));const x=timelinePosition(r,ratio);const w=popup.offsetWidth;const left=Math.max(6,Math.min(window.innerWidth-w-6,x-w/2));popup.style.left=left+'px';popup.style.top=Math.max(6,r.top-popup.offsetHeight-10)+'px';popup.style.setProperty('--arrow-x',Math.max(8,Math.min(w-8,x-left))+'px');}
++  function draw(t,version){if(version!==epoch||!visible)return;try{const w=decoder.videoWidth,h=decoder.videoHeight;if(!w||!h||decoder.readyState<2)return;canvas.width=240;canvas.height=Math.max(1,Math.min(180,Math.round(240*h/w)));context.fillStyle='#09070d';context.fillRect(0,0,canvas.width,canvas.height);const scale=Math.min(canvas.width/w,canvas.height/h);context.drawImage(decoder,(canvas.width-w*scale)/2,(canvas.height-h*scale)/2,w*scale,h*scale);status.textContent=pending!==null?'Buscando…':'';label.textContent=formatTime(t);position(pending??t);}catch{status.textContent='Vista previa no disponible';}}
++  function pump(){if(busy||pending===null||!visible||decoder.readyState<2)return;const t=pending;pending=null;const target=Math.min(Math.max(0,t),Math.max(0,decoder.duration-.001));if(!Number.isFinite(target))return;const version=epoch;busy=true;
++    function finish(ok){if(version!==epoch)return;clearTimeout(timer);decoder.onseeked=null;busy=false;if(ok)draw(target,version);else if(visible)status.textContent='Buscando fotograma…';if(pending!==null)pump();}
++    if(Math.abs(decoder.currentTime-target)<.0005&&!decoder.seeking){finish(true);return;}
++    decoder.onseeked=()=>finish(true);timer=setTimeout(()=>finish(false),5000);try{decoder.currentTime=target}catch{finish(false)}
++  }
++  function ensureSource(){if(!currentId||!Number.isFinite(video.duration)||video.duration<=0)return false;const src=video.currentSrc||video.src;if(!src)return false;if(source!==src){reset();source=src;const version=epoch;decoder.onloadeddata=()=>{if(version===epoch)pump()};decoder.onerror=()=>{if(version===epoch&&visible)status.textContent='Vista previa no disponible'};decoder.src=src;decoder.load();}return true;}
++  function show(t){if(!ensureSource())return;
++    const first=!visible;visible=true;popup.hidden=false;if(first){context.clearRect(0,0,canvas.width,canvas.height);label.textContent=formatTime(t);}status.textContent='Buscando…';pending=t;position(t);pump();}
++  function hover(e){const r=slider.getBoundingClientRect();const f=Math.max(0,Math.min(1,(e.clientX-r.left-8)/Math.max(1,r.width-16)));show(f*Number(slider.max));}
++  function begin(e){if(e.button!==0||!currentId||!Number.isFinite(video.duration))return;activePointer=e.pointerId;timelineDragging=true;stopSlow();video.pause();show(Number(slider.value));}
++  function commit(){const t=Number(slider.value);timelineDragging=false;activePointer=null;hide();stopSlow();return seek(t);}
++  slider.addEventListener('pointerdown',begin);
++  slider.addEventListener('pointermove',e=>{if(!timelineDragging&&e.pointerType==='mouse')hover(e);});
++  slider.addEventListener('pointerleave',()=>{if(!timelineDragging)hide()});
++  slider.addEventListener('input',()=>{$('current').textContent=formatTime(Number(slider.value));show(Number(slider.value));});
++  slider.addEventListener('change',guard(async()=>{if(!timelineDragging)await commit()}));
++  window.addEventListener('pointerup',e=>{if(activePointer===e.pointerId){setTimeout(guard(async()=>{if(timelineDragging&&activePointer===e.pointerId)await commit()}),0);}});
++  function cancel(){timelineDragging=false;activePointer=null;hide();updateTime();}
++  window.addEventListener('pointercancel',e=>{if(activePointer===e.pointerId)cancel()});window.addEventListener('blur',cancel);
++  window.addEventListener('resize',()=>{if(visible)position(Number(slider.value))});window.addEventListener('scroll',()=>{if(visible)position(Number(slider.value))},true);
++  video.addEventListener('loadedmetadata',ensureSource);video.addEventListener('emptied',()=>{cancel();reset()});video.addEventListener('loadstart',()=>{cancel();reset()});
++  for(const nav of document.querySelectorAll('.nav'))nav.addEventListener('click',cancel);
++}

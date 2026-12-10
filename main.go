@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -67,19 +68,9 @@ func main() {
 	})}
 	url := "http://" + host + "/" + token + "/"
 	fmt.Println(url)
-	if os.Getenv("KAORU_NO_BROWSER") == "" {
-		go func() {
-			if e := launch(url, root); e != nil {
-				report(e)
-			}
-		}()
-		go func() {
-			for range time.Tick(30 * time.Second) {
-				if time.Now().Unix()-last.Load() > 180 {
-					os.Exit(0)
-				}
-			}
-		}()
+	if os.Getenv("KAORU_DESKTOP") == "1" {
+		// The parent holds stdin open; EOF also cleans up after a parent crash.
+		go func() { _, _ = io.Copy(io.Discard, os.Stdin); _ = server.Close() }()
 	}
 	if e = server.Serve(ln); e != nil {
 		log.Print(e)

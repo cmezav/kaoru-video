@@ -11,17 +11,17 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.23.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Test backend
         run: go test ./...
-      - name: Build executable
+      - name: Test timeline
+        run: node --test tests/timeline.test.cjs
+      - name: Package standalone desktop application
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          $env:GOOS = 'windows'
-          $env:GOARCH = 'amd64'
-          $env:CGO_ENABLED = '0'
-          go build -trimpath -ldflags '-H=windowsgui -s -w' -o dist/KaoruVideo.exe .
+        run: ./scripts/build.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: KaoruVideo-Windows-x64
-          path: dist/KaoruVideo.exe
+          path: dist/KaoruVideo-Setup-*-x64.exe

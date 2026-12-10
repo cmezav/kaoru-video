@@ -1,0 +1,23 @@
+KAORU VIDEO 1.1 | ACTUALIZACION
+
+- Miniatura flotante al pasar el mouse y arrastrar la linea de tiempo.
+- Ventana independiente de Electron, icono propio y AppUserModelID fijo.
+- Instalador NSIS con accesos directos para Windows x64.
+- Conserva la biblioteca y bookmarks en %APPDATA%\KaoruVideo.
+- Renombrado compatible con Electron, sin prompt del navegador.
+
+1. Cierra la aplicacion anterior con Salir de Kaoru. No borres su carpeta de datos.
+2. Extrae este ZIP fuera del repositorio. Abre PowerShell en el repositorio.
+3. Ejecuta (cambia la ruta por la de la carpeta extraida):
+   powershell -ExecutionPolicy Bypass -File "C:\ruta\KaoruVideo-1.1-Patch\Actualizar-Kaoru.ps1"
+4. Necesitas Git, Node.js LTS y conexion a Internet para descargar Electron y el empaquetador. Si no tienes Go, el script usa el backend x64 incluido. El instalador se genera en dist\KaoruVideo-Setup-1.1.0-x64.exe y se abre al terminar.
+5. Instala, abre Kaoru Video desde Inicio y ancla ese acceso directo a la barra de tareas. Desancla el icono anterior de Edge. No muevas el ejecutable instalado.
+
+ALTERNATIVA: COMPILAR CON GITHUB ACTIONS
+Ejecuta el mismo comando con -SoloParche (no necesita Node ni Go para aplicar el parche).
+Revisa git status, agrega los archivos modificados y los nuevos del parche, haz commit y push. En Actions > Build Windows x64, descarga el artefacto de la compilacion exitosa y ejecuta el instalador.
+No subas este ZIP, el backend binario, node_modules ni dist al repositorio. El workflow reconstruye el backend desde codigo fuente.
+
+El parche se basa en el commit a71498b de la version original. No modifica el historial ni sobreescribe archivos si hay conflictos. Puedes usar -Repo "C:\ruta\kaoru-video" desde cualquier carpeta. -NoAbrirInstalador genera el instalador sin abrirlo.
+
+Verificaciones: backend go test, compilacion PE x64, sintaxis de JavaScript y dos pruebas unitarias del control de tiempo (incluida simulacion de arrastre). No se empaqueto ni ejecuto Electron en Windows desde este entorno: la primera compilacion requiere Internet y las pruebas de ventana, codec y anclaje deben hacerse en Windows. Electron integra Chromium, no Microsoft Edge. El instalador sera mas grande que el EXE anterior y no estara firmado digitalmente.
