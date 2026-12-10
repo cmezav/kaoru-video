@@ -1,12 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unsafe"
 )
 
 func hidden(name string, args ...string) *exec.Cmd {
@@ -34,4 +36,20 @@ func openDir(p string) error { return exec.Command("explorer.exe", p).Start() }
 func report(e error) {
 	msg := strings.ReplaceAll(e.Error(), "'", "''")
 	_ = hidden("powershell.exe", "-NoProfile", "-Command", fmt.Sprintf("Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('%s','Kaoru Video')", msg)).Run()
+}
+
+// A named mutex is released by Windows when the process exits, even after a crash.
+func lockInstance() error {
+	k := syscall.NewLazyDLL("kernel32.dll")
+	p := k.NewProc("CreateMutexW")
+	name, _ := syscall.UTF16PtrFromString(`Local\KaoruVideoStudio`)
+	h, _, e := p.Call(0, 0, uintptr(unsafe.Pointer(name)))
+	if h == 0 {
+		return e
+	}
+	if e == syscall.Errno(183) {
+		syscall.CloseHandle(syscall.Handle(h))
+		return errors.New("Kaoru Video ya está abierto. Usa su ventana o espera a que cierre el proceso.")
+	}
+	return nil
 }

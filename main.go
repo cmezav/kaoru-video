@@ -18,6 +18,10 @@ import (
 var assets embed.FS
 
 func main() {
+	if e := lockInstance(); e != nil {
+		report(e)
+		return
+	}
 	root, e := os.UserConfigDir()
 	if e != nil {
 		report(e)
