@@ -142,7 +142,8 @@ func (a *API) bookmarkRoutes(m *http.ServeMux, p string) {
 		respond(w, a.s.state)
 	})
 	m.HandleFunc(p+"export", func(w http.ResponseWriter, r *http.Request) {
-		if !method(w, r, "GET") {
+		if r.Method != "GET" && r.Method != "POST" {
+			w.WriteHeader(405)
 			return
 		}
 		a.s.mu.Lock()
@@ -153,25 +154,60 @@ func (a *API) bookmarkRoutes(m *http.ServeMux, p string) {
 				bs = append(bs, b)
 			}
 		}
-		w.Header().Set("Content-Type", "application/zip")
-		w.Header().Set("Content-Disposition", `attachment; filename="kaoru-bookmarks.zip"`)
-		z := zip.NewWriter(w)
-		defer z.Close()
-		meta, _ := z.Create("bookmarks.json")
-		json.NewEncoder(meta).Encode(struct {
-			Videos    []Video    `json:"videos"`
-			Bookmarks []Bookmark `json:"bookmarks"`
-		}{a.s.state.Videos, bs})
-		for _, b := range bs {
-			f, e := os.Open(filepath.Join(a.s.root, "frames", b.ID+".png"))
+		writeZip := func(dst io.Writer) error {
+			z := zip.NewWriter(dst)
+			meta, e := z.Create("bookmarks.json")
 			if e != nil {
-				continue
+				return e
 			}
-			entry, e := z.Create("capturas/" + safeName(b.Title) + "-" + b.ID[:8] + ".png")
-			if e == nil {
-				io.Copy(entry, f)
+			if e = json.NewEncoder(meta).Encode(struct {
+				Videos    []Video    `json:"videos"`
+				Bookmarks []Bookmark `json:"bookmarks"`
+			}{a.s.state.Videos, bs}); e != nil {
+				return e
 			}
-			f.Close()
+			for _, b := range bs {
+				f, e := os.Open(filepath.Join(a.s.root, "frames", b.ID+".png"))
+				if e != nil {
+					return e
+				}
+				entry, e := z.Create("capturas/" + safeName(b.Title) + "-" + b.ID[:8] + ".png")
+				if e == nil {
+					_, e = io.Copy(entry, f)
+				}
+				f.Close()
+				if e != nil {
+					return e
+				}
+			}
+			return z.Close()
 		}
+		if r.Method == "GET" {
+			w.Header().Set("Content-Type", "application/zip")
+			w.Header().Set("Content-Disposition", `attachment; filename="kaoru-bookmarks.zip"`)
+			_ = writeZip(w)
+			return
+		}
+		if e := os.MkdirAll(a.s.state.Output, 0700); e != nil {
+			fail(w, e)
+			return
+		}
+		path := filepath.Join(a.s.state.Output, "kaoru-bookmarks-"+time.Now().Format("20060102-150405")+"-"+newID()[:6]+".zip")
+		f, e := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if e != nil {
+			fail(w, e)
+			return
+		}
+		e = writeZip(f)
+		ce := f.Close()
+		if e == nil {
+			e = ce
+		}
+		if e != nil {
+			os.Remove(path)
+			fail(w, e)
+			return
+		}
+		respond(w, map[string]string{"path": path})
 	})
 }

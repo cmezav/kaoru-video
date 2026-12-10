@@ -19,8 +19,8 @@ with sync_playwright() as p:
     page.locator('#selectCrop').click();r=page.locator('#cropCanvas').bounding_box();x,y,w,h=[r[k] for k in ('x','y','width','height')];page.mouse.move(x+w*.43,y+h*.32);page.mouse.down();page.mouse.move(x+w*.58,y+h*.65,steps=8);page.mouse.up();page.locator('#captureCrop').click();page.wait_for_function('document.querySelector("#cropCanvas").hidden');pngs=list(output.glob('*.png'));assert len(pngs)==2;assert any(Image.open(i).width<320 for i in pngs)
     page.locator('#newBookmark').click();page.locator('#bmTitle').fill('Escena de prueba');page.locator('#bmNote').fill('Miniatura de prueba');page.locator('#bmColor').fill('#684491');page.locator('#bmSize').fill('22');page.locator('#saveBookmark').click();page.wait_for_function('document.querySelector("#badge").textContent==="1"')
     page.locator('[data-page="bookmarks"]').click();page.get_by_text('Escena de prueba',exact=True).wait_for();page.screenshot(path='/tmp/kaoru-bookmarks-preview.png',full_page=True)
-    with page.expect_download() as d:page.locator('#exportAll').click()
-    with zipfile.ZipFile(d.value.path()) as z:assert len(z.namelist())==2;assert json.loads(z.read('bookmarks.json'))['bookmarks'][0]['title']=='Escena de prueba'
+    page.locator('#exportAll').click();page.wait_for_function('document.querySelector("#toast").textContent.includes("ZIP guardado")')
+    with zipfile.ZipFile(next(output.glob('*.zip'))) as z:assert len(z.namelist())==2;assert json.loads(z.read('bookmarks.json'))['bookmarks'][0]['title']=='Escena de prueba'
     page.locator('#bookmarkGrid').get_by_role('button',name='▶ Ir').click();page.wait_for_function('!document.querySelector("#player").hidden');page.wait_for_function('!document.querySelector("video").seeking');page.screenshot(path='/tmp/kaoru-player-preview.png',full_page=True)
     page.locator('#speed').select_option('0.05');page.locator('#play').click();time.sleep(1);page.locator('#play').click();assert page.locator('#speedValue').inner_text()=='0.05×'
     page.reload();page.wait_for_function('document.querySelector("#badge").textContent==="1"');assert not errors,errors
